@@ -19,10 +19,6 @@ def create_llm_client(
     model: Optional[str] = None,
     timeout: float = 300.0
 ):
-    """
-    Factory: returns ClaudeCodeClient when LLM_PROVIDER=claude-code,
-    otherwise returns the standard LLMClient.
-    """
     if Config.LLM_PROVIDER == 'claude-code':
         from .claude_code_client import ClaudeCodeClient
         return ClaudeCodeClient(model=model, timeout=timeout)
@@ -30,10 +26,6 @@ def create_llm_client(
 
 
 def create_smart_llm_client(timeout: float = 300.0):
-    """
-    Factory for intelligence-sensitive workflows (reports, ontology, graph reasoning).
-    Uses SMART_* config when set, otherwise falls back to the default LLM client.
-    """
     if not Config.SMART_MODEL_NAME:
         return create_llm_client(timeout=timeout)
 
@@ -74,12 +66,51 @@ class LLMClient:
             timeout=timeout,
         )
 
-        # Ollama context window size — prevents prompt truncation.
+        # Ollama context window size — prevents prompt truncation
         self._num_ctx = int(os.environ.get('OLLAMA_NUM_CTX', '8192'))
+
+        # Thinking mode disable flag — required for Qwen3.5 and similar
+        # reasoning models when used via oMLX or any OpenAI-compatible server
+        self._disable_thinking = Config.LLM_DISABLE_THINKING
 
     def _is_ollama(self) -> bool:
         """Check if we're talking to an Ollama server."""
         return '11434' in (self.base_url or '')
+
+    def _build_extra_body(self) -> Optional[Dict]:
+        """
+        Build provider-specific extra_body:
+        - Ollama: passes num_ctx to prevent prompt truncation
+        - oMLX / any server with thinking models: disables chain-of-thought
+          so structured JSON outputs are clean and parseable
+        """
+        if self._is_ollama() and self._num_ctx:
+            return {"options": {"num_ctx": self._num_ctx}}
+        if self._disable_thinking:
+            return {"chat_template_kwargs": {"enable_thinking": False}}
+        return None
+
+    @staticmethod
+    def _strip_thinking(content: str) -> str:
+        """
+        Strip thinking/reasoning preamble from model output.
+        Handles multiple formats:
+          - <think>...</think> tags (DeepSeek, MiniMax)
+          - Thinking Process:\\n... (Qwen3.5 in thinking mode)
+          -  tags (some Anthropic-style models)
+        """
+        # Strip <think> / ', '', content)
+
+        # Strip "Thinking Process:\n..." preamble (Qwen3.5 without enable_thinking=false)
+        # Matches everything up to the first blank line after the thinking block
+        content = re.sub(
+            r'^(?:Thinking Process|思考过程|思维过程)[\s\S]*?\n\n',
+            '',
+            content,
+            flags=re.IGNORECASE
+        )
+
+        return content.strip()
 
     def chat(
         self,
@@ -88,18 +119,6 @@ class LLMClient:
         max_tokens: int = 4096,
         response_format: Optional[Dict] = None
     ) -> str:
-        """
-        Send a chat request
-
-        Args:
-            messages: List of messages
-            temperature: Temperature parameter
-            max_tokens: Maximum number of tokens
-            response_format: Response format (e.g., JSON mode)
-
-        Returns:
-            Model response text
-        """
         kwargs = {
             "model": self.model,
             "messages": messages,
@@ -110,17 +129,13 @@ class LLMClient:
         if response_format:
             kwargs["response_format"] = response_format
 
-        # For Ollama: pass num_ctx via extra_body to prevent prompt truncation
-        if self._is_ollama() and self._num_ctx:
-            kwargs["extra_body"] = {
-                "options": {"num_ctx": self._num_ctx}
-            }
+        extra_body = self._build_extra_body()
+        if extra_body:
+            kwargs["extra_body"] = extra_body
 
         response = self.client.chat.completions.create(**kwargs)
         content = response.choices[0].message.content
-        # Some models (e.g., MiniMax M2.5) include <think> reasoning content in the content field, which needs to be removed
-        content = re.sub(r'<think>[\s\S]*?</think>', '', content).strip()
-        return content
+        return self._strip_thinking(content)
 
     def chat_json(
         self,
@@ -128,30 +143,20 @@ class LLMClient:
         temperature: float = 0.3,
         max_tokens: int = 4096
     ) -> Dict[str, Any]:
-        """
-        Send a chat request and return JSON
-
-        Args:
-            messages: List of messages
-            temperature: Temperature parameter
-            max_tokens: Maximum number of tokens
-
-        Returns:
-            Parsed JSON object
-        """
         response = self.chat(
             messages=messages,
             temperature=temperature,
             max_tokens=max_tokens,
             response_format={"type": "json_object"}
         )
+
         # Clean up markdown code block markers
-        cleaned_response = response.strip()
-        cleaned_response = re.sub(r'^```(?:json)?\s*\n?', '', cleaned_response, flags=re.IGNORECASE)
-        cleaned_response = re.sub(r'\n?```\s*$', '', cleaned_response)
-        cleaned_response = cleaned_response.strip()
+        cleaned = response.strip()
+        cleaned = re.sub(r'^```(?:json)?\s*\n?', '', cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r'\n?```\s*$', '', cleaned)
+        cleaned = cleaned.strip()
 
         try:
-            return json.loads(cleaned_response)
+            return json.loads(cleaned)
         except json.JSONDecodeError:
-            raise ValueError(f"Invalid JSON format returned by LLM: {cleaned_response}")
+            raise ValueError(f"Invalid JSON format returned by LLM: {cleaned}")

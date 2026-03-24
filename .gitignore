@@ -1,60 +1,83 @@
-# OS
-.DS_Store
-Thumbs.db
+# ─────────────────────────────────────────────
+#  MiroShark .gitignore
+# ─────────────────────────────────────────────
 
-# Environment variables (protect sensitive information)
-.env
-.env.local
-.env.*.local
-.env.development
-.env.test
-.env.production
+# Neo4j binary + data (downloaded by setup.sh)
+.neo4j/
+
+# Runtime logs and PID files
+logs/
+.pids/
 
 # Python
 __pycache__/
 *.py[cod]
-*$py.class
-*.so
+*.pyo
+*.pyd
 .Python
-.venv/
-venv/
-ENV/
-.eggs/
+*.egg
 *.egg-info/
 dist/
 build/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 
-# Node.js
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# uv
+uv.lock
+.uv/
+
+# Node
 node_modules/
+frontend/node_modules/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+.npm/
 
-# IDE
-.vscode/
+# Frontend build output
+frontend/dist/
+frontend/.vite/
+
+# Environment files (keep .env.example, ignore actual secrets)
+.env
+.env.local
+.env.*.local
+
+# Uploads (user data — never commit)
+backend/uploads/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+
+# Editor
+.vscode/settings.json
 .idea/
 *.swp
 *.swo
+*~
 
-# Testing
-.pytest_cache/
-.coverage
+# Jupyter
+.ipynb_checkpoints/
+
+# Coverage
 htmlcov/
+.coverage
+coverage.xml
 
-# Cursor
-.cursor/
-.claude/
-
-# Documentation and test programs
-mydoc/
-mytest/
-
-# Log files
-backend/logs/
-*.log
-
-# Uploaded files
-backend/uploads/
-
-# Docker data
-data/
+# Temp
+*.tmp
+*.temp
+*.bak

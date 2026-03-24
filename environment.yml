@@ -1,0 +1,13 @@
+name: miroshark
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.11
+  - nodejs=20
+  - openjdk=17
+  - pip
+  - git
+  - curl
+  - jq
+  - make
